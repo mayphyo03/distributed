@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Home Page</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/styleForCss.css') }}" />
+  </head>
+  <body>
+    <header class="header">
+      <nav class="navbar">
+        <h2 class="logo"><a href="#">Welcome!</a></h2>
+      </nav>
+    </header>
+    <section class="hero-section">
+      <div class="hero">
+        <h2>Real-time Bus-Tracking</h2>
+        <p>
+          The real-time bus tracking system allows passengers to monitor the exact location of buses as they move along their routes. 
+          It provides up-to-date information on arrival times, speed, and route details, 
+          enhancing convenience and reducing waiting time.
+        </p>
+        <div class="buttons">
+          <a href="{{ url_for('get_bustStop') }}" id="search_busStop" class="join">Start Now</a>
+        </div>
+      </div>
+      <div class="img">
+        <img src="{{ url_for('static', filename='image/busTrackingSystemFor.png') }}" alt="hero image" />
+      </div>
+    </section>
+   
+    <div class="outerWrapper">
+        <div class="container991" style="margin-top: 10px;">
+            <div class="box" style="--clr:#ffffff">
+                <div class="content4421">
+                    <div class="icon"><ion-icon name="search-outline"></ion-icon></div>
+                    <div class="text">
+                        <h3>Tracking</h3>
+                        <p>Passengers can monitor the real-time location of buses.</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="box" style="--clr:#ffffff">
+                <div class="content4421">
+                    <div class="icon"><ion-icon name="bus-outline"></ion-icon></div>
+                    <div class="text">
+                        <h3>Routing</h3>
+                        <p>The system displays available routes and bus directions.</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="box" style="--clr:#ffffff">
+                <div class="content4421">
+                    <div class="icon"><ion-icon name="checkmark-outline"></ion-icon></div>
+                    <div class="text">
+                        <h3>Prediction</h3>
+                        <p>Users receive estimated arrival times at upcoming stops.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+<script>
+
+</script>
+<script type="module" src="https://unpkg.com/ionicons@7.1.0/dist/ionicons/ionicons.esm.js"></script>
+<script nomodule src="https://unpkg.com/ionicons@7.1.0/dist/ionicons/ionicons.js"></script>
+  </body>
+</html>

@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Live Bus Tracker</title>
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Leaflet CSS/JS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin="" defer></script>
+
+  <!-- Leaflet RotatedMarker plugin (for heading/rotation) -->
+  <script src="https://unpkg.com/leaflet-rotatedmarker@0.2.0/leaflet.rotatedMarker.js" defer></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800;900&display=swap');
+    #map { min-height: 60vh; }
+  </style>
+  
+</head>
+<body class="bg-gray-50 text-gray-900">
+  <div class="grid md:grid-cols-[380px,1fr] h-screen">
+    
+    <!-- Sidebar / HUD -->
+    <aside class="bg-[#FFD700] border-r border-yellow-700 p-4 md:p-6 overflow-y-auto">
+      <div class="mb-2">
+          <a href="{{ url_for('get_bustStop') }}" >
+              <span>&larr;</span> Back
+          </a>
+        </div>
+      <div class="flex items-center justify-between">        
+        <div>
+          <h1 class="text-xl font-bold text-black">Live Bus Tracker</h1>
+        </div>
+        <span class="inline-flex items-center gap-1 rounded-full bg-green-100 text-green-700 px-3 py-1 text-xs font-medium">
+          <span class="w-2 h-2 rounded-full bg-green-500 animate-pulse"></span>
+          <span id="liveIndicator">MOCK: ON</span>
+        </span>
+      </div>
+
+      <!-- Bus summary card -->
+      <div class="mt-5 rounded-2xl border border-yellow-600 bg-white p-4 shadow-md">
+        <div class="flex flex-col items-start justify-between">
+          <div>
+            <div class="text-sm text-gray-600">Bus No.</div>
+            <div class="text-lg font-semibold text-black" id="busId">YBS 35</div>
+          </div>
+          <div class="text-left mt-2">
+            <div class="text-sm text-gray-600">Route</div>
+            <div class="text-normal font-semibold text-black" id="routeName">Route 35</div>
+          </div>
+        </div>
+
+        <div class="mt-4 grid grid-cols-2 gap-4">
+          <div class="rounded-xl bg-yellow-50 p-3">
+            <div class="text-xs text-gray-600">Speed</div>
+            <div class="text-lg font-semibold text-black"><span id="speedKmh">0</span> km/h</div>
+          </div>
+          <div class="rounded-xl bg-yellow-50 p-3">
+            <div class="text-xs text-gray-600">Heading</div>
+            <div class="text-lg font-semibold text-black"><span id="heading">0</span>°</div>
+          </div>
+          <div class="rounded-xl bg-yellow-50 p-3">
+            <div class="text-xs text-gray-600">Next stop</div>
+            <div class="text-lg font-semibold text-black" id="nextStop">—</div>
+          </div>
+          <div class="rounded-xl bg-yellow-50 p-3">
+            <div class="text-xs text-gray-600">ETA to next</div>
+            <div class="text-lg font-semibold text-black" id="eta">—</div>
+          </div>
+        </div>
+
+        <div class="mt-4">
+          <div class="flex justify-between text-xs text-gray-600">
+            <span>Occupancy</span>
+            <span><span id="occupancy">0</span>%</span>
+          </div>
+          <div class="mt-2 h-2 w-full rounded-full bg-gray-200">
+            <div id="occBar" class="h-2 rounded-full bg-yellow-600" style="width:0%"></div>
+          </div>
+        </div>
+
+        <div class="mt-4 text-xs text-gray-600">
+          Last update: <span id="lastUpdated">—</span>
+        </div>
+      </div>
+
+      <!-- Controls -->
+      <div class="mt-5 grid grid-cols-2 gap-3">
+        <button id="toggleMock" class="rounded-2xl bg-black text-[#FFD700] py-2 font-medium shadow hover:bg-gray-800">Toggle MOCK</button>
+        <button id="recenter" class="rounded-2xl bg-[#FFD700] text-black py-2 font-medium shadow hover:bg-yellow-600">Recenter</button>
+        <button id="toggleFollow" class="col-span-2 rounded-2xl bg-white border border-yellow-600 py-2 font-medium text-black hover:bg-yellow-50">Follow: <span id="followState">ON</span></button>
+      </div>
+
+      <!-- Stops list -->
+      <div class="mt-6">
+        <div class="text-sm font-semibold mb-2 text-black">Bus-Stops</div>
+        <ul id="stopsList" class="space-y-2 text-sm text-black"></ul>
+      </div>
+
+    </aside>
+
+    <!-- Map area -->
+    <main class="relative">
+      <div id="map" class="absolute inset-0"></div>
+      <div class="absolute top-4 left-1/2 -translate-x-1/2 md:left-4 md:translate-x-0 z-10">
+        <span class="inline-flex items-center gap-2 rounded-full bg-white/90 backdrop-blur border border-yellow-600 px-3 py-1 text-xs shadow">
+          <span class="w-2 h-2 rounded-full bg-green-500 animate-pulse"></span>
+          Live tracking enabled
+        </span>
+      </div>
+    </main>
+  </div>
+
+
+<script>
+// Wait for Leaflet map to load
+window.addEventListener('load', () => {
+  const t = setInterval(() => { if (window.L && L.map) { clearInterval(t); initApp(); } }, 30);
+});
+
+async function initApp(){
+
+  //Bus selection from URL
+  const params = new URLSearchParams(location.search);
+  const BUS_NO = params.get('bus') || '35'; // default if none provided
+  const selectedStopId = params.get("stop_id");
+
+  const ROUTE_JSON_URL = `/api/route/${BUS_NO}`;
+  const STOPS_URL = `/api/route/${BUS_NO}/stops?selected_stop_id=${encodeURIComponent(selectedStopId)}`;
+
+  //Config 
+  const BUS = { id: `YBS ${BUS_NO}`, routeName: `Route ${BUS_NO}`, mockSpeedKmh: 32, capacity: 60 };
+
+  //State & UI
+  let follow = true, mockOn = true, animHandle = null;
+  const ui = {
+    busId: busId, routeName: routeName, speedKmh: speedKmh, heading: heading,
+    nextStop: nextStop, eta: eta, occupancy: occupancy, occBar: occBar,
+    lastUpdated: lastUpdated, liveIndicator: liveIndicator, stopsList: stopsList,
+    followState: followState, toggleMock: toggleMock, recenter: recenter, toggleFollow: toggleFollow,
+  } = Object.fromEntries(
+    ['busId','routeName','speedKmh','heading','nextStop','eta','occupancy','occBar','lastUpdated','liveIndicator','stopsList','followState','toggleMock','recenter','toggleFollow']
+      .map(id => [id, document.getElementById(id)])
+  );
+
+  ui.busId.textContent = BUS.id;
+  ui.routeName.textContent = BUS.routeName;
+
+  //Load JSON route from Flask
+  let ROUTE_POINTS = [];   // [[lat,lng], ...]
+  let ROUTE_COLOR = '#111827';
+  let STOPS = [];
+
+  try {
+    const res = await fetch(ROUTE_JSON_URL);
+    if (!res.ok) {
+      const text = await res.text();
+      throw new Error(`Failed to load ${ROUTE_JSON_URL} — ${res.status}: ${text}`);
+    }
+    const data = await res.json();
+
+    // Optional name/color from JSON
+    if (data?.name) ui.routeName.textContent = data.name;
+    if (data?.color) ROUTE_COLOR = `#${String(data.color).replace(/^#/,'')}`;
+
+    // Accept either {route:[[lon,lat],...]} or {shape.geometry.coordinates: ...}
+    let coords = data?.route || data?.shape?.geometry?.coordinates || [];
+    if (!coords.length) throw new Error('No coordinates found (expected route or shape.geometry.coordinates).');
+
+    // If MultiLineString [[[lon,lat],...], ...] -> flatten one level
+    if (Array.isArray(coords[0]) && Array.isArray(coords[0][0]) && typeof coords[0][0][0] === 'number') {
+      coords = coords.flat();
+    }
+
+    // Convert to [lat,lng] for Leaflet
+    ROUTE_POINTS = coords.map(([lon,lat]) => [lat, lon]);
+
+    // Bus stops
+        try {
+        const rs = await fetch(STOPS_URL);
+        if (!rs.ok) {
+            console.warn("Stops API error:", await rs.text());
+        } else {
+            
+            const stops = await rs.json(); // [{ name, coordinates:[lng,lat] }, ...]
+            STOPS = stops.map(s => ({
+            name: s.name_en || s.name_mm || 'Stop',
+            position: [s.coordinates[1], s.coordinates[0]], // [lat,lng] for Leaflet
+            extra: s  
+            }));
+        }
+        } catch (e) {
+        console.warn("Failed to load stops:", e);
+        }
+
+        } catch (err) {
+            console.error(err);
+            alert(`Could not load route for bus ${BUS_NO}. See console.`);
+            return;
+        }
+
+
+    ui.stopsList.innerHTML = '';
+    STOPS.forEach((s, i) => {
+    const li = document.createElement('li');
+    li.className = 'rounded-xl border border-gray-800 p-3';
+    li.innerHTML = `
+        <div class="flex items-center justify-between">
+        <div class="font-medium">${s.extra?.name_en || s.extra?.name_mm || s.name}</div>
+        <div class="text-xs text-gray-500">${i+1}/${STOPS.length}</div>
+        </div>
+        <div class="text-xs text-gray-500 mt-1">
+        ${s.extra?.name_mm ? s.extra.name_mm + ' · ' : ''}${s.extra?.road_en || ''}${s.extra?.road_mm ? ' · ' + s.extra.road_mm : ''}
+        </div>`;
+    ui.stopsList.appendChild(li);
+    });
+
+
+    // ======== Map ========
+    const map = L.map('map', { zoomControl: true });
+    const firstPoint = ROUTE_POINTS[0];
+    map.setView(firstPoint, 12);   
+
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
+
+    // Route + traveled polylines
+    const routePolyline = L.polyline(ROUTE_POINTS, { color: ROUTE_COLOR, weight: 5, opacity: 0.95 }).addTo(map);
+    const traveledPolyline = L.polyline([ROUTE_POINTS[0]], { color: '#10b981', weight: 6, opacity: 0.9 }).addTo(map);
+    map.fitBounds(routePolyline.getBounds());
+
+    
+    STOPS.forEach(s => {
+    
+      // Stop markers with circle dot
+      L.circleMarker(s.position, {
+          radius: s.extra.selected ? 10 : 6,   
+          fillColor: s.extra.selected ? '#FFD700' : '#111827', //include the user-selected bus stop
+          color: '#fff',
+          weight: 2,
+          fillOpacity: 1
+      })
+      .addTo(map)
+      .bindTooltip(
+          `${s.extra?.name_en || ''}${s.extra?.name_mm ? ' / ' + s.extra.name_mm : ''}\n${s.extra?.road_en || ''}`,
+          { permanent: false, direction: 'top' }
+      );
+
+      // Add a special "locator" marker for the selected stop
+      if (s.extra.selected) {
+          const locatorIcon = L.icon({
+              iconUrl: '/static/image/user.png', 
+              iconSize: [32, 32],                   
+              iconAnchor: [16, 32],                 
+              popupAnchor: [0, -32]                 
+          });
+
+          L.marker(s.position, { icon: locatorIcon })
+              .addTo(map)
+              .bindPopup(`<b>📍${s.extra.name_en}</b><br>${s.extra.road_en || ''}`) //<br>(${s.extra.name_mm})
+              .openPopup(); // optional: open immediately
+      }
+
+    });
+
+
+//bus marker direction 
+// Convert degrees to radians
+function toRadians(deg) {
+    return deg * (Math.PI / 180);
+}
+
+// Convert radians to degrees
+function toDegrees(rad) {
+    return rad * (180 / Math.PI);
+}
+
+// Calculate bearing between two points
+function getBearing(lat1, lon1, lat2, lon2) {
+    const φ1 = toRadians(lat1);
+    const φ2 = toRadians(lat2);
+    const Δλ = toRadians(lon2 - lon1);
+
+    const y = Math.sin(Δλ) * Math.cos(φ2);
+    const x = Math.cos(φ1) * Math.sin(φ2) -
+              Math.sin(φ1) * Math.cos(φ2) * Math.cos(Δλ);
+    const θ = Math.atan2(y, x);
+    return (toDegrees(θ) + 360) % 360; // normalize to 0-360°
+}
+
+// Bus icon
+const busIcon = L.icon({
+    iconUrl: "{{ url_for('static', filename='image/bus-stop.png') }}",
+    iconSize: [35, 35],
+    iconAnchor: [32, 32] // anchor in center
+});
+
+// First two points to calculate initial bearing
+const fPoint = ROUTE_POINTS[0];
+const sPoint = ROUTE_POINTS[1];
+const bearing = getBearing(fPoint[0], fPoint[1], sPoint[0], sPoint[1]);
+
+// Add marker to map
+const busMarker = L.marker(fPoint, {
+    icon: busIcon,
+    rotationAngle: bearing,
+    rotationOrigin: 'center center'
+}).addTo(map);
+
+// Set initial view
+map.setView(fPoint, 12);
+
+
+
+    // ======== Helpers ========
+
+    //calculate the distance between two location (lat, lon) - rotating a bus icon in the correct direction
+    const distance = (a,b) => map.distance(a,b);
+    const interpolate = (a,b,t) => [ a[0] + (b[0]-a[0])*t, a[1] + (b[1]-a[1])*t ];
+    function headingDeg(a,b){
+      const toRad=x=>x*Math.PI/180, toDeg=x=>x*180/Math.PI;
+      const lat1=toRad(a[0]), lat2=toRad(b[0]), dLon=toRad(b[1]-a[1]);
+      const y=Math.sin(dLon)*Math.cos(lat2), x=Math.cos(lat1)*Math.cos(lat2)*Math.cos(dLon)-Math.sin(lat1)*Math.sin(lat2);
+      return (toDeg(Math.atan2(y,x))+360)%360;
+    }
+
+    function routeLength(points){ let d=0; for(let i=1;i<points.length;i++) d+=distance(points[i-1],points[i]); return d; }
+    function pointAtDistance(points, dist){ if(dist<=0) return points[0]; let acc=0; for(let i=1;i<points.length;i++){ const seg=distance(points[i-1],points[i]); if(acc+seg>=dist){ const t=(dist-acc)/seg; return interpolate(points[i-1],points[i],t); } acc+=seg; } return points[points.length-1]; }
+    //function nearestStopIndex(latlng){ let min=Infinity, idx=0; STOPS.forEach((s,i)=>{ const d=distance(latlng,s.position); if(d<min){min=d; idx=i;} }); return idx; }
+    function nearestStopIndex(latlng){
+        let min=Infinity, idx=0;
+        STOPS.forEach((s,i)=>{ const d=distance(latlng, s.position); if (d<min){min=d; idx=i;} });
+        return idx;
+    }
+
+    const fmtETA = sec => (!isFinite(sec)||sec<0)?'—':(sec<60?Math.round(sec)+'s':(()=>{const m=Math.floor(sec/60),s=Math.round(sec%60);return s?`${m}m ${s}s`:`${m}m`})());
+    function setOccupancy(p){ const c=Math.max(0,Math.min(100,p)); ui.occupancy.textContent=Math.round(c); ui.occBar.style.width=c+'%'; }
+    function updateHUD({speedKmh, headingDeg:hd, nextStopName, etaSec, timestamp, occupancyPct}){
+      if (typeof speedKmh==='number') ui.speedKmh.textContent=Math.round(speedKmh);
+      if (typeof hd==='number') ui.heading.textContent=Math.round((hd+360)%360);
+      if (nextStopName) ui.nextStop.textContent=nextStopName; else if(!STOPS.length) ui.nextStop.textContent='—';
+      if (typeof etaSec==='number') ui.eta.textContent=fmtETA(etaSec);
+      if (typeof occupancyPct==='number') setOccupancy(occupancyPct);
+      if (timestamp) ui.lastUpdated.textContent=new Date(timestamp).toLocaleString();
+    }
+
+    // ======== MOCK animation along JSON route ========
+    const totalLen = routeLength(ROUTE_POINTS);
+    let distAlong = 0, lastTs = performance.now();
+    function stepMock(now){
+      const dt=(now-lastTs)/1000; lastTs=now; const speedMps = BUS.mockSpeedKmh*1000/3600;
+      distAlong += speedMps*dt; if (distAlong>totalLen) distAlong = 0;
+      const prev = pointAtDistance(ROUTE_POINTS, Math.max(0, distAlong - Math.max(1, speedMps*dt)));
+      const pos  = pointAtDistance(ROUTE_POINTS, distAlong);
+      const hdg  = headingDeg(prev, pos);
+      busMarker.setLatLng(pos); if (busMarker.setRotationAngle) busMarker.setRotationAngle(hdg);
+      const path = traveledPolyline.getLatLngs(); path.push(pos); traveledPolyline.setLatLngs(path.slice(-2000));
+
+      let etaSec, nextStopName; if (STOPS.length){ const idx=nearestStopIndex(pos); const n=STOPS[idx]; etaSec = speedMps>0 ? distance(pos,n.position)/speedMps : Infinity; nextStopName=n.name; }
+      updateHUD({ speedKmh: BUS.mockSpeedKmh, headingDeg: hdg, nextStopName, etaSec, timestamp: Date.now(), occupancyPct: 15 + 60*Math.abs(Math.sin(now/50000)) });
+      if (follow) map.panTo(pos);
+      animHandle = requestAnimationFrame(stepMock);
+    }
+    function startMock(){ ui.liveIndicator.textContent='MOCK: ON'; cancelAnimationFrame(animHandle); lastTs=performance.now(); animHandle=requestAnimationFrame(stepMock); }
+    function stopMock(){ ui.liveIndicator.textContent='MOCK: OFF'; cancelAnimationFrame(animHandle); animHandle=null; }
+
+    // ======== LIVE (SSE/WS) stubs ========
+    let liveConn=null, curPos=ROUTE_POINTS[0];
+    function animateTo(newPos,durationMs=1000){ const start=performance.now(), from=curPos, total=distance(from,newPos), hdg=headingDeg(from,newPos); function tick(now){ const t=Math.min(1,(now-start)/durationMs); const p=interpolate(from,newPos,t); busMarker.setLatLng(p); if(busMarker.setRotationAngle) busMarker.setRotationAngle(hdg); const path=traveledPolyline.getLatLngs(); path.push(p); traveledPolyline.setLatLngs(path); if(follow) map.panTo(p); if(t<1) requestAnimationFrame(tick); else curPos=newPos; } requestAnimationFrame(tick); }
+    function connectRealtime(){ /* fill with SSE/WS and call handleLiveMessage */ }
+    function handleLiveMessage(msg){ if(msg.busId && msg.busId!==BUS.id) return; const next=[msg.lat,msg.lng]; animateTo(next,900); updateHUD({ speedKmh: msg.speedKmh, headingDeg: msg.heading, timestamp: msg.timestamp||Date.now(), occupancyPct: typeof msg.occupancy==='number' ? (msg.occupancy/BUS.capacity)*100 : undefined }); }
+    function startLive(){ ui.liveIndicator.textContent='LIVE: ON'; connectRealtime(); }
+    function stopLive(){ ui.liveIndicator.textContent='LIVE: OFF'; if(liveConn){ if(liveConn.close) liveConn.close(); if(liveConn.abort) liveConn.abort(); } liveConn=null; }
+
+    // ======== UI events ========
+    ui.toggleMock.addEventListener('click', () => { mockOn=!mockOn; if(mockOn){ stopLive(); startMock(); } else { stopMock(); startLive(); } });
+    ui.recenter.addEventListener('click', () => map.setView(busMarker.getLatLng(), Math.max(14, map.getZoom())));
+    ui.toggleFollow.addEventListener('click', () => { follow=!follow; ui.followState.textContent = follow ? 'ON' : 'OFF'; });
+
+    // Kick off
+    startMock();
+  }
+  </script>
+</body>
+</html>

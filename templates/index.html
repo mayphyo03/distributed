@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Choose Bus Stop</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.14.0/css/all.min.css">
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800;900&display=swap');
+
+  * { box-sizing: border-box; margin:0; padding:0; font-family:'Poppins', sans-serif; }
+  body {
+    background: gold;
+    color: #fff;
+    min-height: 100vh;
+  }
+
+  #services_list-::-webkit-scrollbar {
+  display: none;
+  }
+
+  nav {
+    display:flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 20px 50px;
+    background: gold;
+    position: sticky;
+    top:0;
+    z-index: 1000;
+    border-bottom: 1px solid rgba(255,255,255,0.2);
+  }
+
+  nav h2 { font-weight: 700; }
+  nav ul { display:flex; list-style:none; gap:25px; }
+
+  .main-container {
+    display:flex;
+    justify-content: center;
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 30px;
+    margin: 40px auto;
+    width: 90%;
+    max-width: 1000px;
+  }
+
+  .bus-icon-container {
+    display: flex;
+    justify-content: center;
+    margin-bottom: 20px;
+  }
+
+  .bus-icon {
+    font-size: 100px;
+    color: #ffffff;
+    text-shadow: 2px 2px 8px rgba(0,0,0,0.5);
+    animation: float 2s ease-in-out infinite alternate;
+  }
+
+  @keyframes float {
+    0% { transform: translateY(0px); }
+    100% { transform: translateY(-15px); }
+  }
+
+  .container {
+    flex:1;
+    min-width:280px;
+    background: #2e2e2e;
+    padding:30px;
+    border-radius:20px;
+    box-shadow: 0 8px 30px rgba(0,0,0,0.3);
+    display:flex;
+    flex-direction: column;
+    max-height: 600px;
+  }
+
+  .busStopInfo{
+    color: #ffffff;
+    font-size: 45px;
+    text-transform: uppercase;
+    font-weight: 800;
+    letter-spacing: 2px;
+    line-height: 50px;
+    margin-bottom: 20px;
+    text-align:center;
+  }
+
+  input[type="text"] {
+    width:100%;
+    padding:12px 20px;
+    border-radius:10px;
+    border:none;
+    margin-bottom:20px;
+    font-size:16px;
+    outline:none;
+  }
+
+  input[type="text"]:focus { box-shadow:0 0 10px rgba(255,255,255,0.5); }
+
+  select {
+    padding:12px 20px;
+    border-radius:10px;
+    border:none;
+    margin-bottom:20px;
+    font-size:16px;
+    outline:none;
+  }
+
+  .bus-stop-list {
+    flex:1;
+    overflow-y:auto;
+    border-radius:10px;
+    padding-right:5px;
+  }
+
+  .bus-stop-card {
+    padding:14px 18px;
+    margin-bottom:12px;
+    background: rgba(255,255,255,0.12);
+    border-radius:15px;
+    box-shadow:0 4px 15px rgba(0,0,0,0.3);
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+  }
+
+  .bus-stop-card span {
+    font-weight:bold;
+    font-size:16px;
+  }
+
+  .bus-stop-card button {
+    padding:6px 12px;
+    border:none;
+    border-radius:8px;
+    background:#007bff;
+    color:#fff;
+    cursor:pointer;
+  }
+
+  .bus-stop-card button:hover {
+    background:#0056b3;
+  }
+
+  @media(max-width:900px){
+    .main-container { flex-direction: column; align-items:center; }
+    .bus-icon { font-size:100px; }
+  }
+
+  @media(max-width:500px){
+    .bus-icon { font-size:80px; }
+    .busStopInfo { font-size:28px; }
+  }
+</style>
+</head>
+<body>
+
+<nav>
+  <h2>BusApp</h2>
+</nav>
+
+<div class="main-container">
+  <div class="container">
+    <h1 class="busStopInfo">Choose Bus Stop</h1>
+
+    <!-- Centered bus icon -->
+    <div class="bus-icon-container">
+      <i class="fas fa-bus bus-icon"></i>
+    </div>
+
+    <!-- Search -->
+    <!-- <input type="text" id="searchInput" placeholder="Search bus stop..."> -->
+
+    <!-- Dropdown for bus stops -->
+    <select id="bus_stop_select" onchange="fetchServices()">
+      <option value="">Select a bus stop</option>
+      {% for bus_stop in bus_stops %}
+        <option value="{{ bus_stop['id'] }}">
+            {{ bus_stop['name_en'] }} ({{ bus_stop['name_mm'] }})
+        </option>
+      {% endfor %}
+    </select>
+
+    <!-- Bus services list -->
+    <div class="bus-stop-list" id="services_list"></div> 
+  </div>
+</div>
+
+<script>
+  async function fetchServices() {
+    const stopId = document.getElementById("bus_stop_select").value;
+    if (!stopId) return;
+
+    try {
+      const response = await fetch(`/get_services/${stopId}`);
+      const data = await response.json(); // { services: [...] }
+
+      const container = document.getElementById("services_list");
+      container.innerHTML = "";
+
+      if (data.services && data.services.length > 0) {
+        data.services.forEach(busNo => {
+          const card = document.createElement("div");
+          card.className = "bus-stop-card";
+
+          const busText = document.createElement("span");
+          busText.textContent = `Bus ${busNo}`;
+
+          const btn = document.createElement("button");
+          btn.textContent = "Show Route";
+          btn.onclick = () => {
+            window.location.href = `/map_route?bus=${encodeURIComponent(busNo)}`;
+          };
+
+          card.appendChild(busText);
+          card.appendChild(btn);
+          container.appendChild(card);
+        });
+      } else {
+        container.innerHTML = "No services found for this bus stop.";
+      }
+    } catch (err) {
+      console.error("Error fetching services:", err);
+      document.getElementById("services_list").innerHTML = "Error fetching services.";
+    }
+  }
+
+//   // Optional: search filter for the dropdown
+//   document.getElementById("searchInput").addEventListener("input", function() {
+//     const filter = this.value.toLowerCase();
+//     const select = document.getElementById("bus_stop_select");
+//     for (let i = 0; i < select.options.length; i++) {
+//       const option = select.options[i];
+//       const text = option.textContent.toLowerCase();
+//       option.style.display = text.includes(filter) ? "" : "none";
+//     }
+//   });
+</script>
+
+</body>
+</html>
